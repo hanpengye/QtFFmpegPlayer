@@ -1,6 +1,8 @@
 #ifndef WIDGETVIDEO_H
 #define WIDGETVIDEO_H
 
+#include "playerstate.h"
+
 #include <QWidget>
 
 class FfmpegPlayer;
@@ -20,7 +22,7 @@ public:
 private slots:
     void openVideo();
     void togglePlayback();
-    void updatePlaybackState(bool isPlaying);
+    void updatePlaybackState(Player::State state);
     void showStatusMessage(const QString &message);
     void showErrorMessage(const QString &message);
     void updateDuration(qint64 durationMs);
@@ -44,7 +46,7 @@ private:
     QLabel *m_durationLabel = nullptr;
     QLabel *m_statusLabel = nullptr;
     QString m_currentFile;
-    bool m_isPlaying = false;
+    Player::State m_playerState = Player::State::Idle;
     bool m_isSliderPressed = false;
     qint64 m_durationMs = 0;
 };

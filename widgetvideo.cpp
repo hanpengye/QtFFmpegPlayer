@@ -22,7 +22,7 @@ WidgetVideo::WidgetVideo(QWidget *parent)
     connect(m_openButton, &QPushButton::clicked, this, &WidgetVideo::openVideo);
     connect(m_toggleButton, &QPushButton::clicked, this, &WidgetVideo::togglePlayback);
     connect(m_player, &FfmpegPlayer::frameReady, m_videoWidget, &VideoWidget::setFrame);
-    connect(m_player, &FfmpegPlayer::playbackStateChanged,
+    connect(m_player, &FfmpegPlayer::stateChanged,
             this, &WidgetVideo::updatePlaybackState);
     connect(m_player, &FfmpegPlayer::statusChanged,
             this, &WidgetVideo::showStatusMessage);
@@ -75,20 +75,28 @@ void WidgetVideo::togglePlayback()
 
     if (!m_player->isDecodingActive()) {
         m_videoWidget->clearFrame();
+        resetProgress();
         m_player->loadFile(m_currentFile);
         return;
     }
 
-    if (m_isPlaying) {
+    if (m_playerState == Player::State::Playing
+        || m_playerState == Player::State::Seeking
+        || m_playerState == Player::State::Buffering) {
         m_player->pausePlayback();
-    } else {
+    } else if (m_playerState == Player::State::Paused) {
         m_player->resumePlayback();
+    } else {
+        m_videoWidget->clearFrame();
+        resetProgress();
+        m_player->loadFile(m_currentFile);
     }
 }
 
-void WidgetVideo::updatePlaybackState(bool isPlaying)
+void WidgetVideo::updatePlaybackState(Player::State state)
 {
-    m_isPlaying = isPlaying;
+    m_playerState = state;
+    m_toggleButton->setEnabled(state != Player::State::Opening);
     updateToggleButtonText();
 }
 
@@ -137,7 +145,17 @@ void WidgetVideo::handleSliderReleased()
     m_isSliderPressed = false;
     const qint64 targetPositionMs = m_progressSlider->value();
     m_currentTimeLabel->setText(formatTime(targetPositionMs));
-    m_player->seekTo(targetPositionMs);
+    const Player::State state = m_player->state();
+    const bool needsNewSession = state == Player::State::Finished
+                                 || state == Player::State::Stopped
+                                 || state == Player::State::Error
+                                 || state == Player::State::Idle
+                                 || !m_player->isDecodingActive();
+    if (needsNewSession && !m_currentFile.isEmpty()) {
+        m_player->loadFile(m_currentFile, targetPositionMs);
+    } else {
+        m_player->seekTo(targetPositionMs);
+    }
 }
 
 void WidgetVideo::handleSliderMoved(int value)
@@ -198,7 +216,25 @@ void WidgetVideo::updateToggleButtonText()
         return;
     }
 
-    m_toggleButton->setText(m_isPlaying ? tr("暂停") : tr("播放"));
+    switch (m_playerState) {
+    case Player::State::Opening:
+        m_toggleButton->setText(tr("正在打开…"));
+        break;
+    case Player::State::Playing:
+    case Player::State::Seeking:
+    case Player::State::Buffering:
+        m_toggleButton->setText(tr("暂停"));
+        break;
+    case Player::State::Finished:
+        m_toggleButton->setText(tr("重新播放"));
+        break;
+    case Player::State::Paused:
+    case Player::State::Stopped:
+    case Player::State::Error:
+    case Player::State::Idle:
+        m_toggleButton->setText(tr("播放"));
+        break;
+    }
 }
 
 void WidgetVideo::resetProgress()

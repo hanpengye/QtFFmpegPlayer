@@ -1,12 +1,16 @@
 #ifndef FFMPEGPLAYER_H
 #define FFMPEGPLAYER_H
 
+#include "playerstate.h"
+
 #include <QImage>
 #include <QMutex>
 #include <QThread>
-#include <QWaitCondition>
+
+#include <memory>
 
 class AudioOutputController;
+struct PlaybackControl;
 
 class FfmpegPlayer : public QThread
 {
@@ -16,38 +20,38 @@ public:
     explicit FfmpegPlayer(QObject *parent = nullptr);
     ~FfmpegPlayer() override;
 
-    void loadFile(const QString &filePath);
+    void loadFile(const QString &filePath, qint64 startPositionMs = 0);
     void pausePlayback();
     void resumePlayback();
     void stopPlayback();
     void seekTo(qint64 positionMs);
+
     bool isDecodingActive() const;
+    Player::State state() const;
 
 signals:
     void frameReady(const QImage &frame);
+    void stateChanged(Player::State state);
     void playbackStateChanged(bool isPlaying);
     void statusChanged(const QString &message);
     void errorOccurred(const QString &message);
     void durationChanged(qint64 durationMs);
     void positionChanged(qint64 positionMs);
+    void statisticsChanged(const QString &statistics);
 
 protected:
     void run() override;
 
 private:
-    bool waitIfPausedOrStopped();
-    void sleepWithControl(int milliseconds);
-    void suspendAudioOutput();
-    void resumeAudioOutput();
-    qint64 processedAudioUsecs() const;
+    void setState(Player::State state);
+    std::shared_ptr<PlaybackControl> playbackControl() const;
 
     mutable QMutex m_mutex;
-    QWaitCondition m_pauseCondition;
     QString m_filePath;
-    bool m_pauseRequested = false;
-    bool m_stopRequested = false;
-    bool m_seekRequested = false;
-    qint64 m_seekPositionMs = 0;
+    Player::State m_state = Player::State::Idle;
+    std::shared_ptr<PlaybackControl> m_control;
+
+    QThread m_audioThread;
     AudioOutputController *m_audioOutput = nullptr;
 };
 
